@@ -13,27 +13,42 @@ on:
 permissions:
   contents: read
 jobs:
-  ci:
+  ci-matrix:
+    strategy:
+      matrix:
+        node-version: [22, 24]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      - run: npm run test:coverage
       - name: Construire app.zip
+        if: matrix.node-version == 24
         run: |
           npm ci --omit=dev
           zip -r app.zip src package.json package-lock.json node_modules
       - uses: actions/upload-artifact@v4
+        if: matrix.node-version == 24
         with:
           name: app
           path: app.zip
           retention-days: 7
           if-no-files-found: error
+
+  ci:
+    needs: ci-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Valider les deux versions Node.js
+        env:
+          MATRIX_RESULT: ${{ needs.ci-matrix.result }}
+        run: test "$MATRIX_RESULT" = success
 
   deploy-staging:
     needs: ci
