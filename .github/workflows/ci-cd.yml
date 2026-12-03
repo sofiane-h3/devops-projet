@@ -68,6 +68,22 @@ jobs:
           cat "$app_dir/app.log"
           exit 1
 
+      - name: Créer puis relire une tâche en staging
+        run: |
+          set -euo pipefail
+          response=$(mktemp)
+          trap 'rm -f "$response"' EXIT
+          status=$(curl -sS -o "$response" -w '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -d '{"title":"Smoke staging"}' http://localhost:3001/tasks)
+          test "$status" = 201
+          curl -fsS http://localhost:3001/tasks/1 | node -e '
+            const assert = require("node:assert/strict");
+            const task = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            assert.equal(task.id, 1);
+            assert.equal(task.title, "Smoke staging");
+          '
+
   deploy-production:
     needs: deploy-staging
     if: github.event_name == 'workflow_dispatch' && inputs.deploy_production
