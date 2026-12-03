@@ -1,0 +1,76 @@
+name: Rollback production
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release saine à remettre en production (v1.0.N)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Vérifier la release
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$VERSION" =~ ^v1\.0\.[0-9]+$ ]]
+          gh release view "$VERSION" >/dev/null
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+      - run: |
+          npm ci --omit=dev
+          zip -r app.zip src package.json package-lock.json node_modules
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: app.zip
+          retention-days: 7
+          if-no-files-found: error
+  rollback-production:
+    needs: build
+    runs-on: [self-hosted, devops-projet]
+    environment: production
+    concurrency: devops-projet-production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - name: Restaurer et vérifier la version saine
+        env:
+          APP_PORT: '3002'
+          ENVIRONMENT: production
+          TARGET_SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          set -euo pipefail
+          app_dir="/tmp/devops-projet/$ENVIRONMENT"
+          pkill -f "^node $app_dir/src/server.js$" || true
+          mkdir -p "$app_dir"
+          rm -rf "$app_dir/src" "$app_dir/node_modules"
+          unzip -oq app.zip -d "$app_dir"
+          RUNNER_TRACKING_ID="" PORT="$APP_PORT" APP_VERSION="$TARGET_SHA" \
+            nohup node "$app_dir/src/server.js" > "$app_dir/app.log" 2>&1 < /dev/null &
+          for attempt in {1..10}; do
+            if curl -fsS "http://localhost:$APP_PORT/health" &&
+               curl -fsS "http://localhost:$APP_PORT/" | grep -Fq "$TARGET_SHA"; then
+              exit 0
+            fi
+            sleep 3
+          done
+          cat "$app_dir/app.log"
+          exit 1
