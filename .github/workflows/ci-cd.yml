@@ -26,7 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: node --test --experimental-test-coverage --test-coverage-lines=80
+      - run: npm run test:coverage
       - name: Construire app.zip
         if: matrix.node-version == 24
         run: |
