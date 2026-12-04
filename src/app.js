@@ -1,10 +1,21 @@
 const express = require('express');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
 const tasks = require('./tasks');
 
 const app = express();
 const VERSION = process.env.APP_VERSION || 'dev';
 
-app.use(express.json());
+app.use(helmet());
+app.disable('x-powered-by');
+app.use(rateLimit({
+  windowMs: 60 * 1000,
+  limit: 100,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: (req) => req.path === '/health',
+}));
+app.use(express.json({ limit: '10kb' }));
 
 app.get('/', (req, res) => {
   res.json({ message: 'API de tâches', version: VERSION });
