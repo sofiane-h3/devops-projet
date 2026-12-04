@@ -36,7 +36,7 @@ jobs:
       - run: |
           npm ci --omit=dev
           zip -r app.zip src package.json package-lock.json node_modules
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: app
           path: app.zip
@@ -44,11 +44,12 @@ jobs:
           if-no-files-found: error
   rollback-production:
     needs: build
+    if: github.event.repository.private
     runs-on: [self-hosted, devops-projet]
     environment: production
     concurrency: devops-projet-production
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: app
       - name: Restaurer et vérifier la version saine
