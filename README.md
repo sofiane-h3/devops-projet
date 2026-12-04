@@ -11,7 +11,7 @@ Prérequis : Node.js 22 ou plus (déjà installé dans GitHub Codespaces).
 ```bash
 npm ci          # installe exactement les versions du package-lock.json
 npm run lint    # vérifie le style du code
-npm test        # lance les 17 tests
+npm test        # lance les tests automatisés
 npm run test:coverage # contrôle le seuil de 80 % des lignes
 npm start       # démarre l'API sur http://localhost:3000
 ```
@@ -47,10 +47,13 @@ Les changements passent par une issue, une branche et une PR vers `main`. Pour M
 
 | Job | Déclenchement et rôle |
 | --- | --- |
-| `ci-matrix` | Sur PR vers main, push sur main et lancement manuel. Installe via npm ci, exécute ESLint et les tests sur Node.js 22 et 24. Seul Node.js 24 construit et publie app.zip, conservé 7 jours. |
+| `ci-matrix` | Sur PR vers main, push sur main et lancement manuel. Installe via npm ci, exécute l’audit npm, ESLint et les tests sur Node.js 22 et 24. Seul Node.js 24 construit et publie `app.zip` et la SBOM, conservés 7 jours. |
 | `ci` | Résume le résultat de toute la matrice sous le nom du contrôle obligatoire. |
-| `deploy-staging` | Après la CI sur main, télécharge le paquet et déploie sur le port 3001. Vérifie /health, le commit servi, puis crée et relit une tâche. |
-| `deploy-production` | Après staging, uniquement sur lancement manuel avec l’option production cochée. Déploie sur 3002 et valide santé et commit en lecture seule. |
+| `secrets` | Gitleaks analyse l’historique Git disponible et bloque le passage à staging si le scan échoue. |
+| `dependency-review` | Analyse les changements de dépendances sur les PR du dépôt public. |
+| `provenance` | Atteste `app.zip` sur `main` si le dépôt est public et vérifie l’intégrité du paquet. |
+| `deploy-staging` | Vérifie le paquet sur le port 3001, contrôle `/health`, les en-têtes et le commit servi, puis crée et relit une tâche. |
+| `deploy-production` | Après staging, uniquement en configuration privée et sur lancement manuel avec l’option production cochée. Déploie sur 3002 et valide santé et commit en lecture seule. |
 | `release` | Après production réussie, crée le tag v1.0.N sur le commit livré, avec N égal au numéro du run. Seul ce job reçoit contents: write. |
 
 [Workflow CI/CD](.github/workflows/ci-cd.yml) · [Run historique complet](https://github.com/sofiane-h3/devops-projet/actions/runs/47184152498) · [Run de la matrice et du seuil de 80 %](https://github.com/sofiane-h3/devops-projet/actions/runs/47201006408)
@@ -59,7 +62,7 @@ Les changements passent par une issue, une branche et une PR vers `main`. Pour M
 
 ## Déploiement et vérification
 
-Le runner Linux x64 est hébergé dans un Codespace avec le label `devops-projet`. Pour redémarrer un runner déjà configuré, exécuter `cd ~/actions-runner && ./run.sh` dans le premier terminal. Garder le Codespace actif. Lancer la production depuis **Actions → CI/CD → Run workflow**, sur `main`, avec la case de déploiement cochée. Tester l’API dans un deuxième terminal du même Codespace.
+En configuration privée, le runner Linux x64 est hébergé dans un Codespace avec le label `devops-projet`. Pour redémarrer un runner déjà configuré, exécuter `cd ~/actions-runner && ./run.sh` dans le premier terminal. Garder le Codespace actif. Lancer la production depuis **Actions → CI/CD → Run workflow**, sur `main`, avec la case de déploiement cochée. Tester l’API dans un deuxième terminal du même Codespace.
 
 ~~~bash
 curl -fsS http://localhost:3001/health
@@ -82,4 +85,12 @@ curl -fsS http://localhost:3002/stats
 | R4 | [PR #30](https://github.com/sofiane-h3/devops-projet/pull/30) : retrait du cache de main pour éviter de redéployer le bug. |
 | L5 et R5 | [PR #32](https://github.com/sofiane-h3/devops-projet/pull/32) : le test de non-régression échoue avec L4. Avec le correctif, 17 tests passent et la vérification locale indique 100 % de couverture des lignes. [Post-mortem #29](https://github.com/sofiane-h3/devops-projet/issues/29) clos, durée de restauration non mesurée. |
 
-Pour reproduire le rollback en démonstration, lancer **Actions → Rollback production → Run workflow**, branche `main`, avec `version: v1.0.30`. Puis vérifier le SHA et répéter la recette avant/après création. Le rollback modifie la version servie en production, tandis que le revert corrige le code de `main`.
+Pour reproduire le rollback en configuration privée, lancer **Actions → Rollback production → Run workflow**, branche `main`, avec `version: v1.0.30`. Puis vérifier le SHA et répéter la recette avant/après création. Le rollback modifie la version servie en production, tandis que le revert corrige le code de `main`.
+
+
+## Matinée DevSecOps
+
+Voir [la politique de sécurité](SECURITY.md) pour les protections et le signalement
+des failles. Sur le dépôt public, le paquet est démarré et vérifié dans un staging
+temporaire sur un runner GitHub. Les tâches de production persistante et de rollback
+sont réservées à la configuration privée.
