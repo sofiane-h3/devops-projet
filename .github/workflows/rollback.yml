@@ -23,7 +23,7 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^v1\.0\.[0-9]+$ ]]
           gh release view "$VERSION" >/dev/null
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ inputs.version }}
           persist-credentials: false
