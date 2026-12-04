@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node-version }}
@@ -34,11 +36,16 @@ jobs:
         run: |
           npm ci --omit=dev
           zip -r app.zip src package.json package-lock.json node_modules
+      - name: Générer la SBOM de production
+        if: matrix.node-version == 24
+        run: npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
       - uses: actions/upload-artifact@v7
         if: matrix.node-version == 24
         with:
           name: app
-          path: app.zip
+          path: |
+            app.zip
+            sbom.cdx.json
           retention-days: 7
           if-no-files-found: error
 
@@ -78,9 +85,44 @@ jobs:
         with:
           fail-on-severity: high
 
+  provenance:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - name: Attester la provenance du paquet
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: app.zip
+      - name: Vérifier l’attestation du paquet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify app.zip --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-cd.yml" --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+      - name: Vérifier le rejet d’une copie modifiée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app.zip /tmp/app-modifie.zip
+          printf 'verification-integrite\n' >> /tmp/app-modifie.zip
+          if gh attestation verify /tmp/app-modifie.zip --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-cd.yml" --source-ref refs/heads/main --source-digest "$GITHUB_SHA"; then
+            echo "Une copie modifiée a été acceptée"
+            exit 1
+          fi
+
   deploy-staging:
-    needs: [ci, secrets]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [ci, secrets, provenance]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' && needs.ci.result == 'success' &&
+      needs.secrets.result == 'success' &&
+      (github.event.repository.private || needs.provenance.result == 'success')
     runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","devops-projet"]' || '["ubuntu-latest"]') }}
     environment: staging
     concurrency: devops-projet-staging
