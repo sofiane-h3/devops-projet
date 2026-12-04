@@ -137,3 +137,16 @@ test('GET /stats reste à jour après un ajout', async () => {
   const apres = await (await fetch(`${baseUrl}/stats`)).json();
   assert.strictEqual(apres.total, avant.total + 1);
 });
+
+test('les réponses portent les en-têtes de sécurité', async () => {
+  const res = await fetch(`${baseUrl}/tasks`);
+  assert.strictEqual(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.strictEqual(res.headers.get('x-powered-by'), null);
+  assert.ok(res.headers.get('ratelimit-policy'));
+});
+
+test('POST /tasks refuse un corps trop gros sans créer de tâche', async () => {
+  const res = await sendJson('POST', '/tasks', { title: 'x'.repeat(20000) });
+  assert.strictEqual(res.status, 413);
+  assert.deepStrictEqual(tasks.list(), []);
+});
