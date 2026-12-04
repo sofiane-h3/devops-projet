@@ -38,7 +38,7 @@ jobs:
           zip -r app.zip src package.json package-lock.json node_modules
       - name: Générer la SBOM de production
         if: matrix.node-version == 24
-        run: npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
+        run: npm sbom --package-lock-only --sbom-format cyclonedx --omit dev > sbom.cdx.json
       - uses: actions/upload-artifact@v7
         if: matrix.node-version == 24
         with:
@@ -73,6 +73,27 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITLEAKS_ENABLE_COMMENTS: 'false'
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: 'false'
+      - name: Vérifier tout l’historique de la branche
+        run: gitleaks git --log-opts=HEAD --redact --no-banner
+      - name: Vérifier la détection sur une donnée de test locale
+        run: |
+          set -euo pipefail
+          temp_dir=$(mktemp -d)
+          trap 'rm -rf "$temp_dir"' EXIT
+          mkdir "$temp_dir/fixture"
+          cat > "$temp_dir/rules.toml" <<'GITLEAKS_RULE'
+          [[rules]]
+          id = "devsecops-fixture"
+          description = "Valeur synthétique de contrôle"
+          regex = 'DEVSECOPS_FIXTURE_[0-9]{8}'
+          GITLEAKS_RULE
+          printf 'donnée ordinaire\n' > "$temp_dir/fixture/value.txt"
+          gitleaks dir --config "$temp_dir/rules.toml" --exit-code 23 --redact "$temp_dir/fixture"
+          printf '%s%s\n' 'DEVSECOPS_FIXTURE_' '12345678' > "$temp_dir/fixture/value.txt"
+          result=0
+          gitleaks dir --config "$temp_dir/rules.toml" --exit-code 23 --redact "$temp_dir/fixture" || result=$?
+          test "$result" = 23
+          echo "Le détecteur a rejeté la donnée synthétique comme attendu."
 
   dependency-review:
     if: github.event_name == 'pull_request' && !github.event.repository.private
